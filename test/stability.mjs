@@ -53,6 +53,20 @@ function makeRoutes(hmr) {
 
 try {
   reset()
+  check('multi-file bundles include later rows and later default overrides', () => {
+    const directory = join(profile, 'node_modules/fake-skin')
+    write(join(directory, 'package.json'), { name: 'fake-skin', dsh: { bundle: { patch: ['cordis.patch.yml', 'extra.yml'] } } })
+    write(join(directory, 'extra.yml'), '- id: fake-skin\n  disabled: true\n- insert:\n    - id: fake-skin-extra\n      name: fake-skin\n')
+    const item = readModel().layers[0].items[0]
+    assert.deepEqual(item.rows, ['fake-skin', 'fake-skin-extra'])
+    assert.equal(item.active, false)
+    assert.equal(item.rowDefaults['fake-skin'], true)
+    const result = applySelections({ skin: 'fake-skin' })
+    assert.equal(result.ok, true)
+    assert.equal(parseFlags(read(homePatch)).get('fake-skin'), false)
+    assert.equal(readModel().layers[0].items[0].active, true)
+  })
+  reset()
   check('nested configuration ids and block strings are not plugin rows', () => {
     const text = '- insert:\n    - id: fake-skin\n      config:\n        entries:\n          - id: fake-video\n            disabled: true\n      description: |\n        - id: fake-manager\n          disabled: true\n      disabled: false\n'
     assert.deepEqual(rowIdsOf(text), ['fake-skin'])
@@ -185,6 +199,12 @@ try {
   assert.equal((await call('/apply', { confirm: true, padding: 'x'.repeat(256 * 1024) })).status, 413)
   assert.equal((await call('/apply', null)).status, 400)
   console.log('ok   cross-origin, text/plain and malformed selections cannot change configuration')
+  reset()
+  call = makeRoutes(undefined)
+  reply = await call('/apply', { confirm: true, selections: { skin: '' } })
+  assert.equal(reply.payload.restartRequired, true)
+  assert.equal(reply.payload.restartReason, 'no-hmr')
+  console.log('ok   hosts without HMR preserve configuration and report that a restart is required')
 } finally {
   fs.rmSync(base, { recursive: true, force: true })
 }
